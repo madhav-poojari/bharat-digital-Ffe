@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import Fuse from "fuse.js";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, GeoJSON, useMap } from "react-leaflet";
 import type { FeatureCollection, Feature, Geometry } from "geojson";
 import * as L from "leaflet";
@@ -19,12 +20,145 @@ function getColorForValue(v: number, min: number, max: number): string {
   const idx = Math.min(palette.length - 1, Math.floor(t * palette.length));
   return palette[idx];
 }
+const API_BASE = (import.meta.env?.VITE_API_BASE as string) || "";
+const METRICS: { key: keyof CacheRow; label: string }[] = [
+  { key: "total_households_worked", label: "Total Households Worked" },
+  { key: "approved_labour_budget", label: "Approved Labour Budget" },
+  { key: "total_jobcards_issued", label: "Total JobCards Issued" },
+  { key: "persondays_central_liability", label: "Persondays (Central Liability)" },
+];
+type CacheRow = {
+  district_name: string;
+  fin_year: string;
+  month?: string;
+  type: "month" | "year";
+  approved_labour_budget: number;
+  persondays_central_liability: number;
+  total_households_worked: number;
+  total_jobcards_issued: number;
+  district_code: string;
+
+};
+
+type DistrictProps = {
+  // original geojson props + our injected fields (optional)
+  DISTRICT?: string;
+  ST_NM?: string;
+  censuscode?: number;
+  district_code: string;
+  mgndata?: CacheRow; // for the feature's current-year metrics
+};
+const nameOverrides: Record<string, string> = {
+  // dataset name (normalized) : geojson expected normalized name
+  // For example: Chatrapati Sambhaji Nagar => maybe GeoJSON still has AURANGABAD
+  "CHATRAPATISAMBHAJINAGAR": "AURANGABAD",
+  "DHARASHIV": "OSMANABAD",
+  "AHMEDNAGAR":"AHMADNAGAR",
+  "BEED":"BID",
+  "BULDHANA":"BULDANA",
+  "GONDIYA":"GONDIA",
+  "RAIGARH":"RAIGAD",
+  "GARHCHIROLI":"GADCHIROLI",
+
+
+// Parbhani
+//   Mumbai
+//   Akola
+// Chandrapur
+//   Mumbai Suburban
+
+};
+
+function pickCurrentYearRow(rows: CacheRow[] | undefined) {
+  if (!rows || rows.length === 0) return null;
+  const yr = rows.find((r) => r.type === "year");
+  if (yr) return yr;
+  return rows[0];
+}
+
+
+function buildApiMap(rows: CacheRow[]) {
+  const m = new Map<string, CacheRow[]>();
+  rows.forEach((r) => {
+    const n = normalizeName(r.district_name);
+    const key = nameOverrides[n] ? nameOverrides[n] : n;
+    if (!m.has(key)) m.set(key, []);
+    m.get(key)!.push(r);
+  });
+  return m;
+}
+
+
+function normalizeName(s?: string) {
+  if (!s) return "";
+  return s
+    .toUpperCase()
+    .replace(/[\u2019'`.,()"-]/g, "") // remove common punctuation
+    .replace(/\s+/g, "") // remove spaces
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, ""); // strip accents if any
+}
 
 export default function MapView() {
-  const geo = geojsonData as FeatureCollection;
+  // const geo = geojsonData as FeatureCollection;
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [geoUpdateKey,setGeoUpdateKey] = useState(0)
 
+  const [geo, setGeo] = useState<FeatureCollection<Geometry, DistrictProps>>(geojsonData as any);
+  const [loading, setLoading] = useState(false);
+  // const [metricKey, setMetricKey] = useState<keyof CacheRow>("total_households_worked");
+  // const [quantileScale, setQuantileScale] = useState<any | null>(null);
+  // const [selectedFeature, setSelectedFeature] = useState<Feature<Geometry, DistrictProps> | null>(null);
+  // const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
+  // const geoJsonRef = useRef<L.GeoJSON | null>(null);
+  // const tooltipRef = useRef<L.Tooltip | null>(null);
+
+
+  useEffect(() => {
+    let mounted = true;
+    async function load() {
+      try {
+        setLoading(true);
+        const resp = await fetch(`${API_BASE}/state/all?state_name=MAHARASHTRA`);
+        const j = await resp.json();
+        // expects envelope { success, message, data }
+        const rows: CacheRow[] = j?.data ?? [];
+        const apiMap = buildApiMap(rows);
+
+        // clone features to avoid mutating import in place
+        const newFeatures = (geo.features || []).map((f) => {
+          const p = { ...(f.properties || {}) } as DistrictProps;
+          const normalized = normalizeName(p.DISTRICT);
+          const key = nameOverrides[normalized] ? nameOverrides[normalized] : normalized;
+          const matches = apiMap.get(key);
+          const chosen = pickCurrentYearRow(matches);
+          if (chosen) {
+            p.district_code = chosen.district_code;
+            p.mgndata = chosen;
+          }
+          return {
+            ...f,
+            properties: p,
+          } as Feature<Geometry, DistrictProps>;
+        });
+
+        if (!mounted) return;
+        setGeo({ ...geo, features: newFeatures });
+        setGeoUpdateKey(prev => prev + 1);
+      } catch (err) {
+        console.error("failed to load MG-NREGA data:", err);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  
   // compute min/max values for simple linear bucket
   const { minVal, maxVal } = useMemo(() => {
     let min = Infinity;
@@ -42,17 +176,53 @@ export default function MapView() {
   }, [geo]);
 
   // style function
-  const styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
+  const     styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
     const props = feature?.properties as any | undefined;
     const v = Number(props?.value ?? NaN);
-    const fillColor = !isNaN(v) ? getColorForValue(v, minVal, maxVal) : "#ddd";
+    const fillColor = !isNaN(v) ? getColorForValue(v, minVal, maxVal) : "#dddddd";
     return {
       fillColor,
       weight: 1,
-      color: "#444",
-      fillOpacity: 0.7,
+      color: "#ffffff",
+      fillOpacity: 1,
     };
   };
+
+
+  // const     styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
+
+  //   const vals: number[] = [];
+  //   (geo.features || []).forEach((f) => {
+  //     const v = f.properties?.mgndata?.[metricKey] as unknown as number | undefined;
+  //     if (typeof v === "number" && !Number.isNaN(v)) vals.push(v);
+  //   });
+  //   if (vals.length === 0) {
+  //     setQuantileScale(null);
+  //     return;
+  //   }
+  //   // build quantile scale with 5 classes
+  //   const scale = scaleQuantile<number, string>()
+  //     .domain(vals)
+  //     .range(schemeYlOrRd[5].slice().reverse());
+  //   const mg = feature.properties?.mgndata;
+  //   if (!mg || !quantileScale) {
+  //     return { ...defaultStyle, fillColor: "#ddd", fillOpacity: 0.4 };
+  //   }
+  //   const v = mg[metricKey] as unknown as number;
+  //   const fillColor = quantileScale(v) ?? "#eee";
+
+  //   const props = feature?.properties as any | undefined;
+  //   const v = Number(props?.value ?? NaN);
+  //   const fillColor = !isNaN(v) ? getColorForValue(v, minVal, maxVal) : "#dddddd";
+  //   return {
+  //     fillColor,
+  //     weight: 1,
+  //     color: "#ffffff",
+  //     fillOpacity: 1,
+  //   };
+  // };
+
+
 
   // keep a stable handler so Leaflet doesn't rebind on every render
   const onEachFeature = useCallback((feature: Feature<Geometry, any>, layer: L.Layer) => {
@@ -66,10 +236,20 @@ export default function MapView() {
       mouseover: (e: L.LeafletMouseEvent) => {
         const lay = e.target as any;
         // style highlight
-        lay.setStyle?.({ weight: 2.5, color: "#111", fillOpacity: 0.9 });
-        const props = feature.properties as any;
-        const v = props?.value ?? "No data";
-        const html = `<div style="font-weight:700">${district}</div><div style="font-size:13px">Value: ${v.toLocaleString?.() ?? v}</div>`;
+        lay.setStyle?.({ weight: 2.5, color: "#111111", fillOpacity: 0.9 });
+        const p = feature.properties.mgndata as any;
+        const html = `
+          <div style="font-weight:700">${district}</div>
+          <div style="font-size:13px">
+            District Code: ${p?.district_code ?? ""}<br/>
+            Approved Labour Budget: ${p?.approved_labour_budget ?? ""}<br/>
+            Persondays (Central Liability): ${p?.persondays_central_liability ?? ""}<br/>
+            Total Households Worked: ${p?.total_households_worked ?? ""}<br/>
+            Total Jobcards Issued: ${p?.total_jobcards_issued ?? ""}
+          </div>
+        `;
+        
+        lay.bringToFront();
         lay.bindTooltip(html, { sticky: true, direction: "top", opacity: 0.95 }).openTooltip();
       },
       mouseout: (e: L.LeafletMouseEvent) => {
@@ -95,7 +275,7 @@ export default function MapView() {
     });
   }, [minVal, maxVal]);
 
-  // make a ref to map object
+  
   function MapSetup() {
     const map = useMap();
     mapRef.current = map;
@@ -109,11 +289,16 @@ export default function MapView() {
         <div style={{ marginTop: 6 }}>{selectedName ?? "Click a district"}</div>
       </div>
 
-      <MapContainer center={[19.5, 75.7]} zoom={6.5} style={{ height: "100vh" }}>
+      <MapContainer center={[19.5, 75.7]} zoom={6.5} style={{ height: "100vh", background: "#ffffff"}}>
         <MapSetup />
-        {/* <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /> */}
-        <GeoJSON data={geo as any} style={styleFn} onEachFeature={onEachFeature} />
+        <GeoJSON key={geoUpdateKey} data={geo as any} style={styleFn} onEachFeature={onEachFeature} />
       </MapContainer>
+      {loading && (
+        <div style={{ position: "fixed", left: 20, bottom: 20, zIndex: 1200, background: "#fff", padding: 8, borderRadius: 6 }}>
+          Loading data...
+        </div>
+      )}
     </>
+    
   );
 }
