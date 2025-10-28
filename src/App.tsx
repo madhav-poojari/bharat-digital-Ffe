@@ -1,5 +1,5 @@
 import React from "react";
-import MapView from "./MapView";
+import MapView from "./Components/MapView";
 
 export default function App() {
   return (

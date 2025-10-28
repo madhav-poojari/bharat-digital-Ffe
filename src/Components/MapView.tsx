@@ -3,7 +3,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { MapContainer, TileLayer, GeoJSON, useMap } from "react-leaflet";
 import type { FeatureCollection, Feature, Geometry } from "geojson";
 import * as L from "leaflet";
-import geojsonData from "./maharashtra_districts.geo.json";
+import geojsonData from "../maharashtra_districts.geo.json";
+import DistrictModal from "./DistrictModal/DistrictModal";
+import OverlayModal from "./DistrictModal/OverlayModal";
 
 /**
  * Very small helper to map a numeric value to a color.
@@ -53,19 +55,19 @@ const nameOverrides: Record<string, string> = {
   // For example: Chatrapati Sambhaji Nagar => maybe GeoJSON still has AURANGABAD
   "CHATRAPATISAMBHAJINAGAR": "AURANGABAD",
   "DHARASHIV": "OSMANABAD",
-  "AHMEDNAGAR":"AHMADNAGAR",
-  "BEED":"BID",
-  "BULDHANA":"BULDANA",
-  "GONDIYA":"GONDIA",
-  "RAIGARH":"RAIGAD",
-  "GARHCHIROLI":"GADCHIROLI",
+  "AHMEDNAGAR": "AHMADNAGAR",
+  "BEED": "BID",
+  "BULDHANA": "BULDANA",
+  "GONDIYA": "GONDIA",
+  "RAIGARH": "RAIGAD",
+  "GARHCHIROLI": "GADCHIROLI",
 
 
-// Parbhani
-//   Mumbai
-//   Akola
-// Chandrapur
-//   Mumbai Suburban
+  // Parbhani
+  //   Mumbai
+  //   Akola
+  // Chandrapur
+  //   Mumbai Suburban
 
 };
 
@@ -103,7 +105,9 @@ export default function MapView() {
   // const geo = geojsonData as FeatureCollection;
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const [geoUpdateKey,setGeoUpdateKey] = useState(0)
+  const [geoUpdateKey, setGeoUpdateKey] = useState(0)
+  const [selected, setSelected] = useState<{ feature: Feature<any, any>, mgndata: any } | null>(null);
+  // const [modalView, setModalView] = useState<"current"|"12m"|"5y">("current");
 
   const [geo, setGeo] = useState<FeatureCollection<Geometry, DistrictProps>>(geojsonData as any);
   const [loading, setLoading] = useState(false);
@@ -114,7 +118,27 @@ export default function MapView() {
   // const geoJsonRef = useRef<L.GeoJSON | null>(null);
   // const tooltipRef = useRef<L.Tooltip | null>(null);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (selected) {
+      map.dragging.disable();
+      map.scrollWheelZoom.disable();
+      map.doubleClickZoom.disable();
+      map.boxZoom.disable();
+      map.keyboard.disable();
+      map.touchZoom.disable();
+    } else {
+      map.dragging.enable();
+      map.scrollWheelZoom.enable();
+      map.doubleClickZoom.enable();
+      map.boxZoom.enable();
+      map.keyboard.enable();
+      map.touchZoom.enable();
+    }
+  }, [selected]);
 
+  useEffect(() => { console.log("selected changed", selected); }, [selected]);
   useEffect(() => {
     let mounted = true;
     async function load() {
@@ -158,7 +182,7 @@ export default function MapView() {
     };
   }, []);
 
-  
+
   // compute min/max values for simple linear bucket
   const { minVal, maxVal } = useMemo(() => {
     let min = Infinity;
@@ -176,7 +200,7 @@ export default function MapView() {
   }, [geo]);
 
   // style function
-  const     styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
+  const styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
     const props = feature?.properties as any | undefined;
     const v = Number(props?.value ?? NaN);
     const fillColor = !isNaN(v) ? getColorForValue(v, minVal, maxVal) : "#dddddd";
@@ -248,7 +272,7 @@ export default function MapView() {
             Total Jobcards Issued: ${p?.total_jobcards_issued ?? ""}
           </div>
         `;
-        
+
         lay.bringToFront();
         lay.bindTooltip(html, { sticky: true, direction: "top", opacity: 0.95 }).openTooltip();
       },
@@ -258,24 +282,27 @@ export default function MapView() {
         try {
           lay.closeTooltip?.();
           lay.unbindTooltip?.();
-        } catch {}
+        } catch { }
       },
       click: (e: L.LeafletMouseEvent) => {
-        // set clicked name
-        setSelectedName(district);
-        // center map on this feature
-        const lay = e.target as any;
-        if (mapRef.current && lay.getBounds) {
-          const bounds = lay.getBounds();
-          if (bounds && bounds.isValid && bounds.isValid()) {
-            mapRef.current.fitBounds(bounds.pad(1.1), { maxZoom: 9, animate: true });
-          }
-        }
-      },
+        const feat = feature as Feature<Geometry, any>;
+        console.log("feature clicked", feature?.properties?.DISTRICT);
+        e.originalEvent?.stopPropagation?.();
+        const mg = feat.properties?.mgndata ?? null;
+        setSelected({ feature: feat, mgndata: mg });
+        // setSelectedName(district);
+        // const lay = e.target as any;
+        // if (mapRef.current && lay.getBounds) {
+        //   const bounds = lay.getBounds();
+        //   if (bounds && bounds.isValid && bounds.isValid()) {
+        //     mapRef.current.fitBounds(bounds.pad(1.1), { maxZoom: 9, animate: true });
+        //   }
+        // }
+      }
     });
   }, [minVal, maxVal]);
 
-  
+
   function MapSetup() {
     const map = useMap();
     mapRef.current = map;
@@ -284,12 +311,8 @@ export default function MapView() {
 
   return (
     <>
-      <div className="info-box">
-        <div style={{ fontWeight: 700 }}>Clicked district</div>
-        <div style={{ marginTop: 6 }}>{selectedName ?? "Click a district"}</div>
-      </div>
 
-      <MapContainer center={[19.5, 75.7]} zoom={6.5} style={{ height: "100vh", background: "#ffffff"}}>
+      <MapContainer center={[19.5, 75.7]} zoom={6.5} style={{ height: "100vh", background: "#ffffff" }}>
         <MapSetup />
         <GeoJSON key={geoUpdateKey} data={geo as any} style={styleFn} onEachFeature={onEachFeature} />
       </MapContainer>
@@ -298,7 +321,17 @@ export default function MapView() {
           Loading data...
         </div>
       )}
+      {selected && (
+        <OverlayModal onClose={() => setSelected(null)}>
+          <DistrictModal
+            name={selected.feature.properties.DISTRICT}
+            initialData={selected.mgndata}
+            onClose={() => setSelected(null)}
+          />
+        </OverlayModal>
+      )}
+
     </>
-    
+
   );
 }
