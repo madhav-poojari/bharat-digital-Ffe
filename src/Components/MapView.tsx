@@ -6,6 +6,8 @@ import * as L from "leaflet";
 import geojsonData from "../maharashtra_districts.geo.json";
 import DistrictModal from "./DistrictModal/DistrictModal";
 import OverlayModal from "./DistrictModal/OverlayModal";
+import { scaleQuantile } from "d3-scale";
+import { schemeYlGnBu, schemeYlOrRd } from "d3-scale-chromatic";
 
 /**
  * Very small helper to map a numeric value to a color.
@@ -111,8 +113,8 @@ export default function MapView() {
 
   const [geo, setGeo] = useState<FeatureCollection<Geometry, DistrictProps>>(geojsonData as any);
   const [loading, setLoading] = useState(false);
-  // const [metricKey, setMetricKey] = useState<keyof CacheRow>("total_households_worked");
-  // const [quantileScale, setQuantileScale] = useState<any | null>(null);
+  const [metricKey, setMetricKey] = useState<keyof CacheRow>("total_households_worked");
+  const [quantileScale, setQuantileScale] = useState<any | null>(null);
   // const [selectedFeature, setSelectedFeature] = useState<Feature<Geometry, DistrictProps> | null>(null);
   // const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
   // const geoJsonRef = useRef<L.GeoJSON | null>(null);
@@ -138,7 +140,6 @@ export default function MapView() {
     }
   }, [selected]);
 
-  useEffect(() => { console.log("selected changed", selected); }, [selected]);
   useEffect(() => {
     let mounted = true;
     async function load() {
@@ -200,41 +201,7 @@ export default function MapView() {
   }, [geo]);
 
   // style function
-  const styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
-    const props = feature?.properties as any | undefined;
-    const v = Number(props?.value ?? NaN);
-    const fillColor = !isNaN(v) ? getColorForValue(v, minVal, maxVal) : "#dddddd";
-    return {
-      fillColor,
-      weight: 1,
-      color: "#ffffff",
-      fillOpacity: 1,
-    };
-  };
-
-
-  // const     styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
-
-  //   const vals: number[] = [];
-  //   (geo.features || []).forEach((f) => {
-  //     const v = f.properties?.mgndata?.[metricKey] as unknown as number | undefined;
-  //     if (typeof v === "number" && !Number.isNaN(v)) vals.push(v);
-  //   });
-  //   if (vals.length === 0) {
-  //     setQuantileScale(null);
-  //     return;
-  //   }
-  //   // build quantile scale with 5 classes
-  //   const scale = scaleQuantile<number, string>()
-  //     .domain(vals)
-  //     .range(schemeYlOrRd[5].slice().reverse());
-  //   const mg = feature.properties?.mgndata;
-  //   if (!mg || !quantileScale) {
-  //     return { ...defaultStyle, fillColor: "#ddd", fillOpacity: 0.4 };
-  //   }
-  //   const v = mg[metricKey] as unknown as number;
-  //   const fillColor = quantileScale(v) ?? "#eee";
-
+  // const styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
   //   const props = feature?.properties as any | undefined;
   //   const v = Number(props?.value ?? NaN);
   //   const fillColor = !isNaN(v) ? getColorForValue(v, minVal, maxVal) : "#dddddd";
@@ -245,6 +212,38 @@ export default function MapView() {
   //     fillOpacity: 1,
   //   };
   // };
+
+   useEffect(() => {
+    const vals: number[] = [];
+    (geo.features || []).forEach((f) => {
+      const v = f.properties?.mgndata?.[metricKey] as unknown as number | undefined;
+      if (typeof v === "number" && !Number.isNaN(v)) vals.push(v);
+    });
+    if (vals.length === 0) {
+      setQuantileScale(null);
+      return;
+    }
+    const scale = scaleQuantile<number, string>()
+      .domain(vals)
+      .range(schemeYlGnBu[5].slice().reverse()); // reverse so dark = high
+    setQuantileScale(() => scale);
+  }, [geo, metricKey]);
+
+  const styleFn = (feature?: Feature<Geometry, any>): L.PathOptions => {
+    const defaultStyle = {
+      weight: 1,
+      color: "#747574",
+      fillOpacity: 0.65,
+    } as L.PathOptions;
+    const mg = feature?.properties?.mgndata;
+    if (!mg || !quantileScale) {
+      return { ...defaultStyle, fillColor: "#909190", fillOpacity: 0.4 };
+    }
+    const v = mg[metricKey] as unknown as number;
+    const fillColor = quantileScale(v) ?? "#eee";
+    console.log("Fill color is - ", fillColor)
+    return { ...defaultStyle, fillColor };
+  };
 
 
 
@@ -260,7 +259,7 @@ export default function MapView() {
       mouseover: (e: L.LeafletMouseEvent) => {
         const lay = e.target as any;
         // style highlight
-        lay.setStyle?.({ weight: 2.5, color: "#111111", fillOpacity: 0.9 });
+        // lay.setStyle?.({ weight: 2.5, color: "#111111", fillOpacity: 0.9 });
         const p = feature.properties.mgndata as any;
         const html = `
           <div style="font-weight:700">${district}</div>
@@ -278,7 +277,7 @@ export default function MapView() {
       },
       mouseout: (e: L.LeafletMouseEvent) => {
         const lay = e.target as any;
-        lay.setStyle?.(styleFn(feature)); // reset style
+        // lay.setStyle?.(styleFn(feature)); // reset style
         try {
           lay.closeTooltip?.();
           lay.unbindTooltip?.();
@@ -290,14 +289,7 @@ export default function MapView() {
         e.originalEvent?.stopPropagation?.();
         const mg = feat.properties?.mgndata ?? null;
         setSelected({ feature: feat, mgndata: mg });
-        // setSelectedName(district);
-        // const lay = e.target as any;
-        // if (mapRef.current && lay.getBounds) {
-        //   const bounds = lay.getBounds();
-        //   if (bounds && bounds.isValid && bounds.isValid()) {
-        //     mapRef.current.fitBounds(bounds.pad(1.1), { maxZoom: 9, animate: true });
-        //   }
-        // }
+
       }
     });
   }, [minVal, maxVal]);
@@ -311,6 +303,22 @@ export default function MapView() {
 
   return (
     <>
+    <div style={{ position: "absolute", right: 20, top: 20, zIndex: 1200 }}>
+        <div style={{ background: "#fff", padding: 8, borderRadius: 6, boxShadow: "0 6px 18px rgba(0,0,0,0.12)" }}>
+          <label style={{ fontSize: 13, color: "#333", display: "block", marginBottom: 6 }}>Metric</label>
+          <select
+            value={metricKey}
+            onChange={(e) => setMetricKey(e.target.value as keyof CacheRow)}
+            style={{ padding: "6px 8px", fontSize: 14 }}
+          >
+            {METRICS.map((m) => (
+              <option key={m.key} value={m.key}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
       <MapContainer center={[19.5, 75.7]} zoom={6.5} style={{ height: "100vh", background: "#ffffff" }}>
         <MapSetup />
