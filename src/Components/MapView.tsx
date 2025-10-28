@@ -213,7 +213,7 @@ export default function MapView() {
   //   };
   // };
 
-   useEffect(() => {
+  useEffect(() => {
     const vals: number[] = [];
     (geo.features || []).forEach((f) => {
       const v = f.properties?.mgndata?.[metricKey] as unknown as number | undefined;
@@ -303,21 +303,36 @@ export default function MapView() {
 
   return (
     <>
-    <div style={{ position: "absolute", right: 20, top: 20, zIndex: 1200 }}>
-        <div style={{ background: "#fff", padding: 8, borderRadius: 6, boxShadow: "0 6px 18px rgba(0,0,0,0.12)" }}>
-          <label style={{ fontSize: 13, color: "#333", display: "block", marginBottom: 6 }}>Metric</label>
-          <select
-            value={metricKey}
-            onChange={(e) => setMetricKey(e.target.value as keyof CacheRow)}
-            style={{ padding: "6px 8px", fontSize: 14 }}
-          >
-            {METRICS.map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+      <div style={{ position: "absolute", top: 20, zIndex: 1200 ,            width:"100%"
+}}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            width:"100%"
+          }}
+        >
+          <div></div>
+          <div><h2> MGNREGA Maharashtra at a Glance</h2>
+          <h4 style={{color:"#747574"}}>Click or hover on a district for more info</h4>
+          </div>
+          <div style={{ background: "#fff", padding: 8, borderRadius: 6, boxShadow: "0 6px 18px rgba(0,0,0,0.12)" }}>
+            <label style={{ fontSize: 13, color: "#333", display: "block", marginBottom: 6 }}>Metric</label>
+            <select
+              value={metricKey}
+              onChange={(e) => setMetricKey(e.target.value as keyof CacheRow)}
+              style={{ padding: "6px 8px", fontSize: 14 }}
+            >
+              {METRICS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+
       </div>
 
       <MapContainer center={[19.5, 75.7]} zoom={6.5} style={{ height: "100vh", background: "#ffffff" }}>
