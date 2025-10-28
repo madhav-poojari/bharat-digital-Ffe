@@ -223,9 +223,10 @@ export default function MapView() {
       setQuantileScale(null);
       return;
     }
-    const scale = scaleQuantile<number, string>()
+    const colors = [...schemeYlGnBu[5]].reverse() as string[];
+    const scale = scaleQuantile<string, string>()
       .domain(vals)
-      .range(schemeYlGnBu[5].slice().reverse()); // reverse so dark = high
+      .range(colors); // reverse so dark = high
     setQuantileScale(() => scale);
   }, [geo, metricKey]);
 
