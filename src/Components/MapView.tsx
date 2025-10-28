@@ -325,6 +325,7 @@ export default function MapView() {
         <OverlayModal onClose={() => setSelected(null)}>
           <DistrictModal
             name={selected.feature.properties.DISTRICT}
+            districtCode={selected.feature.properties.district_code}
             initialData={selected.mgndata}
             onClose={() => setSelected(null)}
           />
