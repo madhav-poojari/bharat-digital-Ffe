@@ -40,8 +40,6 @@ export default function ChartView({ districtCode, view }: { districtCode?: strin
   const endYear5y = thisYear;
 
   useEffect(() => {
-    console.log(chartData)
-    console.log(districtCode)
     if (!districtCode) return;
     setLoading(true);
     const params = view === "12m"

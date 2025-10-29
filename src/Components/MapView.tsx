@@ -242,7 +242,6 @@ export default function MapView() {
     }
     const v = mg[metricKey] as unknown as number;
     const fillColor = quantileScale(v) ?? "#eee";
-    console.log("Fill color is - ", fillColor)
     return { ...defaultStyle, fillColor };
   };
 
@@ -263,6 +262,7 @@ export default function MapView() {
         // lay.setStyle?.({ weight: 2.5, color: "#111111", fillOpacity: 0.9 });
         const p = feature.properties.mgndata as any;
         const html = `
+        <div style="z-index:1500">
           <div style="font-weight:700">${district}</div>
           <div style="font-size:13px">
             District Code: ${p?.district_code ?? ""}<br/>
@@ -271,6 +271,8 @@ export default function MapView() {
             Total Households Worked: ${p?.total_households_worked ?? ""}<br/>
             Total Jobcards Issued: ${p?.total_jobcards_issued ?? ""}
           </div>
+          </div>
+
         `;
 
         lay.bringToFront();
@@ -286,7 +288,6 @@ export default function MapView() {
       },
       click: (e: L.LeafletMouseEvent) => {
         const feat = feature as Feature<Geometry, any>;
-        console.log("feature clicked", feature?.properties?.DISTRICT);
         e.originalEvent?.stopPropagation?.();
         const mg = feat.properties?.mgndata ?? null;
         setSelected({ feature: feat, mgndata: mg });
